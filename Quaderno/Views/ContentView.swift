@@ -8,7 +8,7 @@ struct ContentView: View {
             if vault.rootURL == nil {
                 WelcomeView()
             } else {
-                MainSplitView()
+                MainView()
             }
         }
         #if os(macOS)
@@ -17,76 +17,42 @@ struct ContentView: View {
     }
 }
 
-/// Le tre colonne: cartelle | note (o giorni) | editor (o vista Oggi),
-/// più il pannello agenda a destra quando sei su una nota normale.
-struct MainSplitView: View {
+/// Sceglie tra la pagina di diario a schermo intero e la vista a colonne.
+/// (La pagina intera è una schermata separata: nascondere le colonne via codice
+/// su Mac a volte le fa riapparire vuote.)
+struct MainView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(AgendaStore.self) private var agenda
     @Environment(\.scenePhase) private var scenePhase
-
-    #if os(macOS)
-    @State private var showAgenda = true
-    #else
-    @State private var showAgenda = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+
     /// Ricorda se ti piace il diario a pagina intera.
     @AppStorage("diaryFullPage") private var diaryFullPage = true
-    /// Su iPhone l'app si apre direttamente sulla vista Oggi.
-    @State private var compactColumn: NavigationSplitViewColumn = .detail
+
+    private var canUseFullPage: Bool {
+        #if os(iOS)
+        horizontalSizeClass != .compact
+        #else
+        true
+        #endif
+    }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
-        } content: {
-            Group {
-                if vault.isShowingToday {
-                    DiaryListView()
-                } else {
-                    NoteListView(showAgenda: $showAgenda)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
-        } detail: {
-            Group {
-                if vault.isShowingToday {
+        Group {
+            if vault.isShowingToday && diaryFullPage && canUseFullPage {
+                NavigationStack {
                     DailyView(day: vault.selectedDay ?? Calendar.current.startOfDay(for: .now))
-                } else if let path = vault.selectedNote {
-                    NoteEditorView(path: path)
-                        .id(path)
-                } else {
-                    ContentUnavailableView(
-                        "Nessuna nota aperta",
-                        systemImage: "doc.text",
-                        description: Text("Scegli una nota dall'elenco o creane una nuova.")
-                    )
-                }
-            }
-            .toolbar {
-                if vault.isShowingToday {
-                    ToolbarItem(placement: .primaryAction) {
-                        FullPageButton(isFullPage: columnVisibility == .detailOnly) {
-                            diaryFullPage = columnVisibility != .detailOnly
-                            applyColumnLayout()
+                        .toolbar {
+                            ToolbarItem(placement: .primaryAction) {
+                                FullPageButton(isFullPage: true) { diaryFullPage = false }
+                            }
                         }
-                    }
-                } else {
-                    ToolbarItem(placement: .primaryAction) {
-                        AgendaToggleButton(showAgenda: $showAgenda)
-                    }
                 }
+            } else {
+                MainSplitView(diaryFullPage: $diaryFullPage)
             }
-        }
-        .onAppear { applyColumnLayout() }
-        .onChange(of: vault.isShowingToday) { applyColumnLayout() }
-        .onChange(of: columnVisibility) { _, visibility in
-            // Se riapri la barra laterale con il pulsante di sistema, ce lo ricordiamo.
-            if vault.isShowingToday { diaryFullPage = visibility == .detailOnly }
-        }
-        .inspector(isPresented: inspectorBinding) {
-            AgendaPanel()
-                .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -107,19 +73,6 @@ struct MainSplitView: View {
         }
     }
 
-    /// Nel diario a pagina intera restano solo il foglio del giorno; altrove tutte le colonne.
-    private func applyColumnLayout() {
-        columnVisibility = (vault.isShowingToday && diaryFullPage) ? .detailOnly : .all
-    }
-
-    /// Nella vista Oggi l'agenda è già sullo schermo: il pannello laterale si nasconde.
-    private var inspectorBinding: Binding<Bool> {
-        Binding(
-            get: { showAgenda && !vault.isShowingToday },
-            set: { showAgenda = $0 }
-        )
-    }
-
     private var errorBinding: Binding<Bool> {
         Binding(
             get: { vault.lastError != nil || agenda.lastError != nil },
@@ -133,7 +86,104 @@ struct MainSplitView: View {
     }
 }
 
-/// Nasconde o mostra le colonne a sinistra, per avere la pagina di diario da sola.
+/// Le tre colonne: cartelle | note (o giorni) | editor (o vista Oggi),
+/// più il pannello agenda a destra quando sei su una nota normale.
+struct MainSplitView: View {
+    @Binding var diaryFullPage: Bool
+
+    @Environment(VaultStore.self) private var vault
+
+    #if os(macOS)
+    @State private var showAgenda = true
+    #else
+    @State private var showAgenda = false
+    /// Su iPhone l'app si apre direttamente sulla vista Oggi.
+    @State private var compactColumn: NavigationSplitViewColumn = .detail
+    #endif
+
+    var body: some View {
+        splitView
+            .inspector(isPresented: inspectorBinding) {
+                AgendaPanel()
+                    .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
+            }
+    }
+
+    @ViewBuilder
+    private var splitView: some View {
+        #if os(iOS)
+        NavigationSplitView(preferredCompactColumn: $compactColumn) {
+            sidebar
+        } content: {
+            content
+        } detail: {
+            detail
+        }
+        #else
+        NavigationSplitView {
+            sidebar
+        } content: {
+            content
+        } detail: {
+            detail
+        }
+        #endif
+    }
+
+    private var sidebar: some View {
+        SidebarView()
+            .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+    }
+
+    private var content: some View {
+        Group {
+            if vault.isShowingToday {
+                DiaryListView()
+            } else {
+                NoteListView(showAgenda: $showAgenda)
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
+    }
+
+    private var detail: some View {
+        Group {
+            if vault.isShowingToday {
+                DailyView(day: vault.selectedDay ?? Calendar.current.startOfDay(for: .now))
+            } else if let path = vault.selectedNote {
+                NoteEditorView(path: path)
+                    .id(path)
+            } else {
+                ContentUnavailableView(
+                    "Nessuna nota aperta",
+                    systemImage: "doc.text",
+                    description: Text("Scegli una nota dall'elenco o creane una nuova.")
+                )
+            }
+        }
+        .toolbar {
+            if vault.isShowingToday {
+                ToolbarItem(placement: .primaryAction) {
+                    FullPageButton(isFullPage: false) { diaryFullPage = true }
+                }
+            } else {
+                ToolbarItem(placement: .primaryAction) {
+                    AgendaToggleButton(showAgenda: $showAgenda)
+                }
+            }
+        }
+    }
+
+    /// Nella vista Oggi l'agenda è già sullo schermo: il pannello laterale si nasconde.
+    private var inspectorBinding: Binding<Bool> {
+        Binding(
+            get: { showAgenda && !vault.isShowingToday },
+            set: { showAgenda = $0 }
+        )
+    }
+}
+
+/// Passa dalla pagina di diario da sola alla vista con le colonne, e viceversa.
 /// Su iPhone non serve (si vede già una colonna alla volta), quindi non compare.
 struct FullPageButton: View {
     let isFullPage: Bool
