@@ -1,7 +1,9 @@
+import EventKit
 import SwiftUI
 
-/// La vista "Oggi": in alto gli appuntamenti, a lato i to do del giorno,
-/// al centro la nota giornaliera. Solo ciò che riguarda questo giorno.
+/// La pagina di diario: come un foglio diviso in tre.
+/// In alto a sinistra gli appuntamenti, in alto a destra le cose da fare,
+/// sotto la nota del giorno. Solo ciò che riguarda questo giorno.
 struct DailyView: View {
     let day: Date
 
@@ -10,7 +12,6 @@ struct DailyView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
-    @State private var showNewEvent = false
 
     private var isCompact: Bool {
         #if os(iOS)
@@ -23,101 +24,46 @@ struct DailyView: View {
     var body: some View {
         Group {
             if let path = vault.dailyNotePath(for: day) {
-                if isCompact {
-                    compactLayout(path: path)
-                } else {
-                    regularLayout(path: path)
+                VStack(spacing: 0) {
+                    header
+                    topBoxes
+                        .padding(.horizontal, EditorTheme.sideMargin)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: EditorTheme.columnWidth)
+                        .frame(maxWidth: .infinity)
+                    NoteEditorView(path: path, createsFileOnFirstSave: true)
+                        .id(path)
                 }
             }
         }
         .task(id: day) { agenda.show(day: day) }
-        .sheet(isPresented: $showNewEvent) {
-            NewEventSheet(day: day)
-        }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
     }
 
-    // MARK: - Mac e iPad: note al centro, to do a destra
+    // MARK: - I due riquadri in alto
 
-    private func regularLayout(path: String) -> some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                header
-                eventsStrip
-                Divider()
-                editor(path: path)
+    @ViewBuilder
+    private var topBoxes: some View {
+        if isCompact {
+            VStack(spacing: 10) {
+                EventsBox(day: day, rowLimit: 4)
+                TodosBox(rowLimit: 4)
             }
-            Divider()
-            List {
-                if agenda.remindersAccess == .granted {
-                    ReminderSections()
-                } else {
-                    AccessPrompt()
-                }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                EventsBox(day: day, rowLimit: 6)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                TodosBox(rowLimit: 6)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
-            .frame(width: 300)
+            // I due riquadri hanno sempre la stessa altezza (quella del più lungo).
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    // MARK: - iPhone: tutto in colonna, to do richiudibili
-
-    @AppStorage("dailyRemindersExpanded") private var remindersExpanded = true
-
-    private func compactLayout(path: String) -> some View {
-        VStack(spacing: 0) {
-            header
-            eventsStrip
-            Divider()
-            compactReminders
-            Divider()
-            editor(path: path)
-        }
-    }
-
-    private var compactReminders: some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(.snappy) { remindersExpanded.toggle() }
-            } label: {
-                HStack {
-                    Text(agenda.isToday ? "Da fare oggi" : "Da fare")
-                        .font(.subheadline.weight(.semibold))
-                    let count = agenda.todayReminders.count + agenda.overdueReminders.count
-                    if count > 0 {
-                        Text("\(count)")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.15), in: Capsule())
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .rotationEffect(.degrees(remindersExpanded ? 0 : -90))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, EditorTheme.sideMargin)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if remindersExpanded {
-                List {
-                    if agenda.remindersAccess == .granted {
-                        ReminderSections()
-                    } else {
-                        AccessPrompt()
-                    }
-                }
-                .listStyle(.plain)
-                .frame(maxHeight: 240)
-            }
-        }
-    }
-
-    // MARK: - Pezzi comuni
+    // MARK: - Intestazione con la data
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -132,10 +78,12 @@ struct DailyView: View {
             Spacer()
             HStack(spacing: 14) {
                 Button { move(by: -1) } label: { Image(systemName: "chevron.left") }
+                    .help("Giorno precedente")
                 if !Calendar.current.isDateInToday(day) {
                     Button("Oggi") { vault.showDay(.now) }
                 }
                 Button { move(by: 1) } label: { Image(systemName: "chevron.right") }
+                    .help("Giorno successivo")
             }
             .buttonStyle(.borderless)
             .font(.body.weight(.medium))
@@ -160,43 +108,205 @@ struct DailyView: View {
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    private var eventsStrip: some View {
-        Group {
-            if agenda.eventsAccess == .granted {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(Array(agenda.events.enumerated()), id: \.offset) { _, event in
-                            EventCard(event: event)
-                        }
-                        AddCardButton(title: agenda.events.isEmpty ? "Appuntamento" : "Evento") {
-                            showNewEvent = true
-                        }
-                    }
-                    .padding(.horizontal, EditorTheme.sideMargin + 5)
-                    .padding(.vertical, 12)
-                }
-            } else {
-                AccessPrompt()
-                    .padding(.horizontal, EditorTheme.sideMargin + 5)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .frame(maxWidth: EditorTheme.columnWidth)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func editor(path: String) -> some View {
-        NoteEditorView(path: path, createsFileOnFirstSave: true)
-            .id(path)
-    }
-
     private func move(by days: Int) {
         if let newDay = Calendar.current.date(byAdding: .day, value: days, to: day) {
             vault.showDay(newDay)
         }
     }
 }
+
+// MARK: - Riquadro generico
+
+/// Il contenitore dei due scompartimenti: titolo, contatore, "+", righe,
+/// e "+N altre" se le righe sono troppe.
+private struct DayBox<Rows: View>: View {
+    let title: String
+    let count: Int
+    let addHelp: String
+    let onAdd: () -> Void
+    @ViewBuilder let rows: () -> Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .help(addHelp)
+            }
+            rows()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct MoreButton: View {
+    let hidden: Int
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        if hidden > 0 || isExpanded {
+            Button(isExpanded ? "Mostra meno" : "+\(hidden) altre") {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            }
+            .buttonStyle(.borderless)
+            .font(.caption.weight(.medium))
+        }
+    }
+}
+
+// MARK: - Appuntamenti
+
+private struct EventsBox: View {
+    let day: Date
+    let rowLimit: Int
+
+    @Environment(AgendaStore.self) private var agenda
+    @State private var showNewEvent = false
+    @State private var isExpanded = false
+
+    var body: some View {
+        let events = agenda.events
+        let visible = isExpanded ? events : Array(events.prefix(rowLimit))
+
+        DayBox(title: "Appuntamenti", count: events.count, addHelp: "Nuovo appuntamento") {
+            if agenda.eventsAccess == .granted {
+                showNewEvent = true
+            } else {
+                Task { await agenda.requestAccess() }
+            }
+        } rows: {
+            if agenda.eventsAccess != .granted {
+                AccessPrompt()
+            } else if events.isEmpty {
+                Text("Nessun appuntamento")
+                    .font(.callout)
+                    .foregroundStyle(.tertiary)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(visible.enumerated()), id: \.offset) { _, event in
+                        CompactEventRow(event: event)
+                    }
+                    MoreButton(hidden: events.count - visible.count, isExpanded: $isExpanded)
+                }
+            }
+        }
+        .sheet(isPresented: $showNewEvent) {
+            NewEventSheet(day: day)
+        }
+    }
+}
+
+private struct CompactEventRow: View {
+    let event: EKEvent
+
+    private var isPast: Bool {
+        !event.isAllDay && (event.endDate ?? .distantFuture) < .now
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(event.isAllDay ? "Giorno" : (event.startDate ?? .now).formatted(date: .omitted, time: .shortened))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 50, alignment: .leading)
+            Circle()
+                .fill(event.calendar.map { Color(cgColor: $0.cgColor) } ?? Color.accentColor)
+                .frame(width: 7, height: 7)
+            Text(event.title ?? "Senza titolo")
+                .font(.callout)
+                .lineLimit(1)
+        }
+        .opacity(isPast ? 0.45 : 1)
+    }
+}
+
+// MARK: - Cose da fare
+
+private struct TodosBox: View {
+    let rowLimit: Int
+
+    @Environment(AgendaStore.self) private var agenda
+    @State private var isExpanded = false
+    @State private var isAdding = false
+    @State private var newTitle = ""
+    @FocusState private var isFieldFocused: Bool
+
+    var body: some View {
+        // Prima quelle di oggi, poi quelle in ritardo, in fondo quelle già fatte.
+        let open = agenda.todayReminders + agenda.overdueReminders
+        let all = open + agenda.completedReminders
+        let visible = isExpanded ? all : Array(all.prefix(rowLimit))
+
+        DayBox(title: agenda.isToday ? "Da fare oggi" : "Da fare", count: open.count, addHelp: "Nuova cosa da fare") {
+            if agenda.remindersAccess == .granted {
+                isAdding = true
+                isFieldFocused = true
+            } else {
+                Task { await agenda.requestAccess() }
+            }
+        } rows: {
+            if agenda.remindersAccess != .granted {
+                AccessPrompt()
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    if isAdding {
+                        HStack(spacing: 10) {
+                            Image(systemName: "circle")
+                                .foregroundStyle(.tertiary)
+                            TextField("Cosa devi fare?", text: $newTitle)
+                                .textFieldStyle(.plain)
+                                .font(.callout)
+                                .focused($isFieldFocused)
+                                .onSubmit(submit)
+                        }
+                    }
+                    if all.isEmpty && !isAdding {
+                        Text("Niente da fare")
+                            .font(.callout)
+                            .foregroundStyle(.tertiary)
+                    }
+                    ForEach(visible, id: \.calendarItemIdentifier) { reminder in
+                        ReminderRow(reminder: reminder)
+                            .font(.callout)
+                    }
+                    MoreButton(hidden: all.count - visible.count, isExpanded: $isExpanded)
+                }
+            }
+        }
+        .onChange(of: isFieldFocused) { _, focused in
+            if !focused && newTitle.trimmingCharacters(in: .whitespaces).isEmpty {
+                isAdding = false
+            }
+        }
+    }
+
+    /// Invio: salva e lascia il campo aperto per la prossima. Invio a vuoto: chiude.
+    private func submit() {
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.isEmpty {
+            isAdding = false
+            return
+        }
+        agenda.addReminder(title: title)
+        newTitle = ""
+        isFieldFocused = true
+    }
+}
+
+// MARK: - Elenco dei giorni
 
 /// Colonna centrale quando sei su "Oggi": l'elenco dei giorni del diario.
 struct DiaryListView: View {

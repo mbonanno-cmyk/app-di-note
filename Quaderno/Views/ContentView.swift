@@ -29,7 +29,9 @@ struct MainSplitView: View {
     #else
     @State private var showAgenda = false
     #endif
-    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// Ricorda se ti piace il diario a pagina intera.
+    @AppStorage("diaryFullPage") private var diaryFullPage = true
     /// Su iPhone l'app si apre direttamente sulla vista Oggi.
     @State private var compactColumn: NavigationSplitViewColumn = .detail
 
@@ -62,12 +64,25 @@ struct MainSplitView: View {
                 }
             }
             .toolbar {
-                if !vault.isShowingToday {
+                if vault.isShowingToday {
+                    ToolbarItem(placement: .primaryAction) {
+                        FullPageButton(isFullPage: columnVisibility == .detailOnly) {
+                            diaryFullPage = columnVisibility != .detailOnly
+                            applyColumnLayout()
+                        }
+                    }
+                } else {
                     ToolbarItem(placement: .primaryAction) {
                         AgendaToggleButton(showAgenda: $showAgenda)
                     }
                 }
             }
+        }
+        .onAppear { applyColumnLayout() }
+        .onChange(of: vault.isShowingToday) { applyColumnLayout() }
+        .onChange(of: columnVisibility) { _, visibility in
+            // Se riapri la barra laterale con il pulsante di sistema, ce lo ricordiamo.
+            if vault.isShowingToday { diaryFullPage = visibility == .detailOnly }
         }
         .inspector(isPresented: inspectorBinding) {
             AgendaPanel()
@@ -92,6 +107,11 @@ struct MainSplitView: View {
         }
     }
 
+    /// Nel diario a pagina intera restano solo il foglio del giorno; altrove tutte le colonne.
+    private func applyColumnLayout() {
+        columnVisibility = (vault.isShowingToday && diaryFullPage) ? .detailOnly : .all
+    }
+
     /// Nella vista Oggi l'agenda è già sullo schermo: il pannello laterale si nasconde.
     private var inspectorBinding: Binding<Bool> {
         Binding(
@@ -110,6 +130,34 @@ struct MainSplitView: View {
                 }
             }
         )
+    }
+}
+
+/// Nasconde o mostra le colonne a sinistra, per avere la pagina di diario da sola.
+/// Su iPhone non serve (si vede già una colonna alla volta), quindi non compare.
+struct FullPageButton: View {
+    let isFullPage: Bool
+    let action: () -> Void
+
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        if horizontalSizeClass != .compact { button }
+        #else
+        button
+        #endif
+    }
+
+    private var button: some View {
+        Button(action: action) {
+            Label(isFullPage ? "Mostra colonne" : "Pagina intera",
+                  systemImage: isFullPage ? "sidebar.left" : "book.pages")
+        }
+        .keyboardShortcut("d", modifiers: [.command, .shift])
+        .help(isFullPage ? "Mostra cartelle e giorni (⇧⌘D)" : "Solo la pagina di diario (⇧⌘D)")
     }
 }
 

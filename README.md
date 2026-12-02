@@ -38,7 +38,8 @@ Da quel momento iCloud sincronizza i file e l'app li legge.
 
 ## Cosa c'è nella v0.2
 
-- **Vista Oggi** (si apre all'avvio): in alto gli appuntamenti del giorno, a lato i to do di oggi (più quelli in ritardo), al centro la **nota giornaliera** (`Diario/AAAA-MM-GG.md`, stesso formato di Obsidian). Frecce per spostarsi tra i giorni.
+- **Vista Oggi** (si apre all'avvio), una pagina di diario divisa in tre: in alto a sinistra gli **appuntamenti** del giorno, in alto a destra le **cose da fare** (oggi, poi in ritardo, poi fatte), sotto la **nota giornaliera** (`Diario/AAAA-MM-GG.md`, stesso formato di Obsidian). Frecce per spostarsi tra i giorni.
+- **Pagina intera** (⇧⌘D): nasconde le colonne a sinistra e lascia solo il foglio del giorno.
 - Dalla vista Oggi puoi **aggiungere eventi** (in Calendario) e **promemoria** (in Promemoria).
 - **Titolo non obbligatorio**: il titolo mostrato è il primo heading o la prima riga. Il file si chiama `Nota AAAA-MM-GG HH.mm.md`. Se la nota inizia con `# Titolo`, quando la chiudi il file prende quel nome.
 - Il pannello Agenda mostra solo il giorno, niente promemoria senza scadenza.
