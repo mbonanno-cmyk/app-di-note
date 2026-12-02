@@ -1,30 +1,27 @@
 import SwiftUI
 
-/// La nota aperta: titolo (= nome del file) e testo Markdown.
+/// La nota aperta: solo testo Markdown, nessun titolo obbligatorio.
 /// Salva da sola mezzo secondo dopo che smetti di scrivere.
 struct NoteEditorView: View {
     let path: String
+    /// Vero per la nota giornaliera: il file viene creato solo quando inizi a scrivere.
+    var createsFileOnFirstSave = false
 
     @Environment(VaultStore.self) private var vault
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var text = ""
     @State private var savedText = ""
-    @State private var title = ""
     @State private var isLoaded = false
     @State private var saveTask: Task<Void, Never>?
-    @FocusState private var isTitleFocused: Bool
 
     private var url: URL { URL(fileURLWithPath: path) }
-    private var fileTitle: String { url.deletingPathExtension().lastPathComponent }
 
     var body: some View {
         Group {
             if isLoaded {
-                VStack(spacing: 0) {
-                    titleField
-                    MarkdownEditor(text: $text)
-                }
+                MarkdownEditor(text: $text)
+                    .padding(.top, EditorTheme.topMargin)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -32,9 +29,6 @@ struct NoteEditorView: View {
         }
         .task { await load() }
         .onChange(of: text) { scheduleSave() }
-        .onChange(of: isTitleFocused) { _, focused in
-            if !focused { commitRename() }
-        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: reloadIfChangedElsewhere()
@@ -44,31 +38,18 @@ struct NoteEditorView: View {
         .onDisappear {
             saveTask?.cancel()
             save()
+            vault.syncFileNameWithHeading(path: path, text: savedText)
         }
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-    }
-
-    private var titleField: some View {
-        TextField("Titolo", text: $title)
-            .font(.system(size: EditorTheme.titleSize, weight: .bold))
-            .textFieldStyle(.plain)
-            .focused($isTitleFocused)
-            .onSubmit { commitRename() }
-            // +5 = margine interno che il campo di testo aggiunge da solo: così titolo e testo sono allineati.
-            .padding(.horizontal, EditorTheme.sideMargin + 5)
-            .padding(.top, EditorTheme.topMargin)
-            .padding(.bottom, 4)
-            .frame(maxWidth: EditorTheme.columnWidth)
-            .frame(maxWidth: .infinity)
     }
 
     // MARK: - Caricamento e salvataggio
 
     private func load() async {
         let url = self.url
-        title = fileTitle
+        if createsFileOnFirstSave && !FileManager.default.fileExists(atPath: url.path) {
+            isLoaded = true
+            return
+        }
         do {
             let content = try await Task.detached { try NoteIO.read(url) }.value
             text = content
@@ -90,7 +71,8 @@ struct NoteEditorView: View {
     }
 
     private func save() {
-        guard isLoaded, text != savedText, vault.hasNote(path) else { return }
+        guard isLoaded, text != savedText else { return }
+        guard createsFileOnFirstSave || vault.hasNote(path) else { return }
         do {
             try NoteIO.write(text, to: url)
             savedText = text
@@ -105,25 +87,13 @@ struct NoteEditorView: View {
     private func reloadIfChangedElsewhere() {
         guard isLoaded, text == savedText else { return }
         let url = self.url
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
         Task {
             guard let disk = try? await Task.detached(operation: { try NoteIO.read(url) }).value else { return }
             if disk != savedText && text == savedText {
                 text = disk
                 savedText = disk
             }
-        }
-    }
-
-    private func commitRename() {
-        let wanted = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard wanted != fileTitle else { return }
-        guard !wanted.isEmpty else {
-            title = fileTitle
-            return
-        }
-        save()
-        if vault.rename(notePath: path, to: wanted) == nil {
-            title = fileTitle
         }
     }
 }

@@ -17,8 +17,11 @@ final class AgendaStore {
     private(set) var remindersAccess: Access = .notDetermined
     private(set) var day: Date = Calendar.current.startOfDay(for: .now)
     private(set) var events: [EKEvent] = []
-    private(set) var dueReminders: [EKReminder] = []
-    private(set) var undatedReminders: [EKReminder] = []
+    /// Promemoria che scadono nel giorno mostrato.
+    private(set) var todayReminders: [EKReminder] = []
+    /// Promemoria non fatti con scadenza passata (solo se il giorno mostrato è oggi).
+    private(set) var overdueReminders: [EKReminder] = []
+    /// Promemoria completati nel giorno mostrato.
     private(set) var completedReminders: [EKReminder] = []
     var lastError: String?
 
@@ -35,6 +38,17 @@ final class AgendaStore {
     var hasFullAccess: Bool { eventsAccess == .granted && remindersAccess == .granted }
     var needsPermissionRequest: Bool { eventsAccess == .notDetermined || remindersAccess == .notDetermined }
     var isToday: Bool { Calendar.current.isDateInToday(day) }
+
+    /// Calendari in cui si possono aggiungere eventi.
+    var writableCalendars: [EKCalendar] {
+        store.calendars(for: .event)
+            .filter { $0.allowsContentModifications }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var defaultEventCalendarID: String? {
+        store.defaultCalendarForNewEvents?.calendarIdentifier
+    }
 
     // MARK: - Permessi
 
@@ -68,14 +82,16 @@ final class AgendaStore {
 
     // MARK: - Navigazione tra i giorni
 
-    func goToToday() { setDay(.now) }
-    func goToNextDay() { setDay(Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day) }
-    func goToPreviousDay() { setDay(Calendar.current.date(byAdding: .day, value: -1, to: day) ?? day) }
-
-    private func setDay(_ date: Date) {
-        day = Calendar.current.startOfDay(for: date)
+    func show(day date: Date) {
+        let newDay = Calendar.current.startOfDay(for: date)
+        guard newDay != day else { return }
+        day = newDay
         Task { await reload() }
     }
+
+    func goToToday() { show(day: .now) }
+    func goToNextDay() { show(day: Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day) }
+    func goToPreviousDay() { show(day: Calendar.current.date(byAdding: .day, value: -1, to: day) ?? day) }
 
     // MARK: - Caricamento
 
@@ -95,30 +111,39 @@ final class AgendaStore {
         }
 
         guard remindersAccess == .granted else {
-            dueReminders = []
-            undatedReminders = []
+            todayReminders = []
+            overdueReminders = []
             completedReminders = []
             return
         }
 
+        // Solo i promemoria con una scadenza: quelli senza data qui sono "rumore".
         let incomplete = await fetchReminders(
-            store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
+            store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: end, calendars: nil)
         )
         let completed = await fetchReminders(
             store.predicateForCompletedReminders(withCompletionDateStarting: start, ending: end, calendars: nil)
         )
 
-        // "In scadenza": scadono entro il giorno mostrato (compresi quelli in ritardo).
-        dueReminders = incomplete
+        let byDueDate: (EKReminder, EKReminder) -> Bool = {
+            ($0.resolvedDueDate ?? .distantFuture) < ($1.resolvedDueDate ?? .distantFuture)
+        }
+
+        todayReminders = incomplete
             .filter { reminder in
                 guard let due = reminder.resolvedDueDate else { return false }
-                return due < end
+                return due >= start && due < end
             }
-            .sorted { ($0.resolvedDueDate ?? .distantFuture) < ($1.resolvedDueDate ?? .distantFuture) }
+            .sorted(by: byDueDate)
 
-        undatedReminders = incomplete
-            .filter { $0.dueDateComponents == nil }
-            .sorted { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) }
+        overdueReminders = isToday
+            ? incomplete
+                .filter { reminder in
+                    guard let due = reminder.resolvedDueDate else { return false }
+                    return due < start
+                }
+                .sorted(by: byDueDate)
+            : []
 
         completedReminders = completed
             .sorted { ($0.completionDate ?? .distantPast) > ($1.completionDate ?? .distantPast) }
@@ -145,6 +170,7 @@ final class AgendaStore {
         Task { await reload() }
     }
 
+    /// Crea un promemoria con scadenza nel giorno mostrato.
     func addReminder(title: String) {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
@@ -160,6 +186,27 @@ final class AgendaStore {
             try store.save(reminder, commit: true)
         } catch {
             lastError = "Non riesco a creare il promemoria: \(error.localizedDescription)"
+        }
+        Task { await reload() }
+    }
+
+    func addEvent(title: String, start: Date, end: Date, isAllDay: Bool, calendarID: String?) {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let event = EKEvent(eventStore: store)
+        event.title = clean
+        event.isAllDay = isAllDay
+        event.startDate = start
+        event.endDate = isAllDay ? start : max(end, start.addingTimeInterval(5 * 60))
+        event.calendar = calendarID.flatMap { store.calendar(withIdentifier: $0) } ?? store.defaultCalendarForNewEvents
+        guard event.calendar != nil else {
+            lastError = "Non trovo un calendario in cui salvare l'evento."
+            return
+        }
+        do {
+            try store.save(event, span: .thisEvent, commit: true)
+        } catch {
+            lastError = "Non riesco a creare l'evento: \(error.localizedDescription)"
         }
         Task { await reload() }
     }

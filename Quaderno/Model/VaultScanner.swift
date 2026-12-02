@@ -5,12 +5,14 @@ import Foundation
 struct NoteItem: Identifiable, Hashable, Sendable {
     let path: String
     let folderPath: String
+    /// Il titolo mostrato: l'heading iniziale, se c'è, altrimenti la prima riga.
+    var title: String
     var modified: Date
     var preview: String
 
     var id: String { path }
     var url: URL { URL(fileURLWithPath: path) }
-    var title: String { url.deletingPathExtension().lastPathComponent }
+    var fileName: String { url.deletingPathExtension().lastPathComponent }
 }
 
 struct FolderNode: Identifiable, Hashable, Sendable {
@@ -34,12 +36,12 @@ enum VaultScanner {
 
     static func scan(root: URL) -> Result {
         var result = Result()
-        let folders = scanFolder(root, result: &result)
+        let folders = scanFolder(root, root: root, result: &result)
         result.folders = folders
         return result
     }
 
-    private static func scanFolder(_ directory: URL, result: inout Result) -> [FolderNode] {
+    private static func scanFolder(_ directory: URL, root: URL, result: inout Result) -> [FolderNode] {
         let fileManager = FileManager.default
         guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else { return [] }
 
@@ -59,7 +61,7 @@ enum VaultScanner {
             guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) else { continue }
 
             if isDirectory.boolValue {
-                let children = scanFolder(url, result: &result)
+                let children = scanFolder(url, root: root, result: &result)
                 folders.append(FolderNode(path: url.path, name: name, children: children.isEmpty ? nil : children))
             } else if noteExtensions.contains(url.pathExtension.lowercased()) {
                 let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .ubiquitousItemDownloadingStatusKey])
@@ -70,11 +72,13 @@ enum VaultScanner {
                 } else {
                     try? fileManager.startDownloadingUbiquitousItem(at: url)
                 }
+                let summary = summarize(text, path: url.path, root: root)
                 result.notes.append(NoteItem(
                     path: url.path,
                     folderPath: directory.path,
+                    title: summary.title,
                     modified: values?.contentModificationDate ?? .distantPast,
-                    preview: makePreview(text)
+                    preview: summary.preview
                 ))
                 result.contents[url.path] = text
             }
@@ -82,24 +86,61 @@ enum VaultScanner {
         return folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Le prime righe della nota, senza i simboli Markdown, per l'elenco.
-    static func makePreview(_ text: String) -> String {
-        var lines: [String] = []
+    // MARK: - Titolo e anteprima
+
+    /// Se la nota è una giornaliera, il titolo è la data.
+    /// Altrimenti: la prima riga (heading o testo normale) è il titolo, le successive l'anteprima.
+    static func summarize(_ text: String, path: String, root: URL) -> (title: String, preview: String) {
+        let url = URL(fileURLWithPath: path)
+        let dailyFolder = root.appendingPathComponent(DailyNotes.folderName).path
+        let isDaily = url.deletingLastPathComponent().path == dailyFolder
+        let dailyDate = isDaily ? DailyNotes.date(fromFileName: url.deletingPathExtension().lastPathComponent) : nil
+
+        var title: String?
+        var previewLines: [String] = []
         for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            var line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("```") { continue }
-            while let first = line.first, "#>-*+".contains(first) {
-                line.removeFirst()
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") { continue }
+            let line = cleanLine(trimmed)
+            if line.isEmpty { continue }
+            if title == nil && dailyDate == nil {
+                title = String(line.prefix(80))
+                continue
             }
-            line = line
-                .replacingOccurrences(of: "[ ] ", with: "")
-                .replacingOccurrences(of: "[x] ", with: "")
-                .replacingOccurrences(of: "[[", with: "")
-                .replacingOccurrences(of: "]]", with: "")
-                .trimmingCharacters(in: .whitespaces)
-            if !line.isEmpty { lines.append(line) }
-            if lines.count == 2 { break }
+            previewLines.append(line)
+            if previewLines.count == 2 { break }
         }
-        return String(lines.joined(separator: " · ").prefix(140))
+
+        let finalTitle: String
+        if let dailyDate {
+            finalTitle = DailyNotes.displayTitle(for: dailyDate)
+        } else {
+            finalTitle = title ?? "Nuova nota"
+        }
+        return (finalTitle, String(previewLines.joined(separator: " · ").prefix(140)))
+    }
+
+    /// Toglie i simboli Markdown da una riga, per mostrarla come testo semplice.
+    private static func cleanLine(_ line: String) -> String {
+        var line = line
+        while let first = line.first, "#>-*+".contains(first) {
+            line.removeFirst()
+        }
+        return line
+            .replacingOccurrences(of: "[ ] ", with: "")
+            .replacingOccurrences(of: "[x] ", with: "")
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "[[", with: "")
+            .replacingOccurrences(of: "]]", with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Il testo del primo `# Heading`, solo se è la prima riga non vuota della nota.
+    static func leadingHeading(_ text: String) -> String? {
+        guard let first = text.split(separator: "\n", omittingEmptySubsequences: true).first else { return nil }
+        let line = first.trimmingCharacters(in: .whitespaces)
+        guard line.hasPrefix("# ") else { return nil }
+        let heading = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        return heading.isEmpty ? nil : heading
     }
 }

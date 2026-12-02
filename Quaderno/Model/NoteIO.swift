@@ -15,6 +15,9 @@ enum NoteIO {
     }
 
     static func write(_ text: String, to url: URL) throws {
+        // Crea la cartella se non esiste ancora (es. "Diario" la prima volta).
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
         var coordinationError: NSError?
         var writeError: Error?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { writeURL in

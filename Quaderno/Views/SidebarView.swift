@@ -11,6 +11,8 @@ struct SidebarView: View {
 
         List(selection: $vault.sidebarSelection) {
             Section {
+                Label("Oggi", systemImage: "sun.max")
+                    .tag(SidebarItem.today)
                 Label("Tutte le note", systemImage: "tray.full")
                     .tag(SidebarItem.allNotes)
             }

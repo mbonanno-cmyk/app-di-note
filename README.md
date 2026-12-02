@@ -36,11 +36,18 @@ Da quel momento iCloud sincronizza i file e l'app li legge.
 
 ---
 
-## Cosa c'è nella v0.1
+## Cosa c'è nella v0.2
+
+- **Vista Oggi** (si apre all'avvio): in alto gli appuntamenti del giorno, a lato i to do di oggi (più quelli in ritardo), al centro la **nota giornaliera** (`Diario/AAAA-MM-GG.md`, stesso formato di Obsidian). Frecce per spostarsi tra i giorni.
+- Dalla vista Oggi puoi **aggiungere eventi** (in Calendario) e **promemoria** (in Promemoria).
+- **Titolo non obbligatorio**: il titolo mostrato è il primo heading o la prima riga. Il file si chiama `Nota AAAA-MM-GG HH.mm.md`. Se la nota inizia con `# Titolo`, quando la chiudi il file prende quel nome.
+- Il pannello Agenda mostra solo il giorno, niente promemoria senza scadenza.
+
+## Cosa c'era nella v0.1
 
 - Scelta della cartella; l'app se la ricorda.
 - Cartelle e sottocartelle nella barra laterale, più "Tutte le note".
-- Nuova nota (⌘N), nuova cartella (⇧⌘N), rinomina dal titolo, elimina (finisce in `.trash` dentro la cartella, non viene cancellata davvero).
+- Nuova nota (⌘N), nuova cartella (⇧⌘N), elimina (finisce in `.trash` dentro la cartella, non viene cancellata davvero).
 - Ricerca nel titolo e nel testo di tutte le note.
 - Editor Markdown con evidenziazione: titoli, **grassetto**, *corsivo*, ~~barrato~~, `codice`, elenchi, checklist, citazioni, link e `[[link a note]]`. I simboli restano visibili ma attenuati.
 - Su iPhone, una barra sopra la tastiera con titolo, elenco, checklist, grassetto, corsivo e link a nota.
@@ -53,11 +60,13 @@ Da quel momento iCloud sincronizza i file e l'app li legge.
 | Versione | Contenuto |
 |---|---|
 | **v0.1** ✅ | Base: cartella, note, editor con evidenziazione, ricerca, agenda |
-| **v0.2** | Anteprima "live": il Markdown si nasconde fuori dalla riga in cui scrivi; immagini mostrate dentro il testo |
-| **v0.3** | `[[Link tra note]]` cliccabili, con autocompletamento e note collegate |
-| **v0.4** | Allegati (in `_allegati/`), checkbox cliccabili nel testo |
-| **v0.5** | Quick capture: widget, Condividi, Comandi Rapidi |
-| Da valutare | Checkbox nel Markdown collegate ai promemoria Apple; tag; import da Apple Notes (solo Mac) |
+| **v0.2** ✅ | Vista Oggi con nota giornaliera, eventi e to do del giorno; titolo facoltativo |
+| **v0.3** | Riconoscimento date nel testo ("lunedì 10 buttare la spazzatura" → propone promemoria/evento) |
+| **v0.4** | Anteprima "live": il Markdown si nasconde fuori dalla riga in cui scrivi; immagini mostrate dentro il testo |
+| **v0.5** | `[[Link tra note]]` cliccabili, con autocompletamento e note collegate |
+| **v0.6** | Allegati (in `_allegati/`), checkbox cliccabili nel testo |
+| **v0.7** | Quick capture: widget, Condividi, Comandi Rapidi |
+| Da valutare | Schermata **Pianifica**: tutto ciò che non ha data (to do e note) da sistemare nel calendario; Checkbox nel Markdown collegate ai promemoria Apple; tag; import da Apple Notes (solo Mac) |
 
 ## Decisioni prese (e perché)
 
