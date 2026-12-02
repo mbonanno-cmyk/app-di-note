@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Quaderno mostra gli eventi del giorno accanto alle tue note.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Quaderno mostra gli eventi del giorno accanto alle tue note.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Quaderno mostra i tuoi promemoria accanto alle note e ti permette di spuntarli o crearne di nuovi.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Quaderno mostra i tuoi promemoria accanto alle note e ti permette di spuntarli o crearne di nuovi.</string>
+</dict>
+</plist>
